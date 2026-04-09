@@ -4,8 +4,6 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
-  const isProd = mode === 'production';
-
   return {
   plugins: [react(), tailwindcss()],
   base: '/vendedorencarregado/',
@@ -18,4 +16,5 @@ export default defineConfig(({ mode }) => {
   build: {
     outDir: 'dist',
   },
+  }
 });

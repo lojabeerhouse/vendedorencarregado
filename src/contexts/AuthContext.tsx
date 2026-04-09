@@ -4,6 +4,7 @@ import {
 import {
   onAuthStateChanged, signInWithEmailAndPassword,
   signOut, GoogleAuthProvider, signInWithPopup, getRedirectResult,
+  createUserWithEmailAndPassword,
   type User as FirebaseUser,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
@@ -15,6 +16,7 @@ interface AuthContextType {
   appUser: AppUser | null;
   loading: boolean;
   login: (emailOrUsername: string, password: string) => Promise<void>;
+  signUp: (name: string, email: string, password: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -49,7 +51,7 @@ async function fetchAppUser(firebaseUser: FirebaseUser): Promise<AppUser> {
     };
   }
 
-  // Novo usuário autenticado pelo Google — cria o doc
+  // Novo usuário (p. ex. autenticado pelo Google) — cria o doc
   const newUser: AppUser = {
     uid:       firebaseUser.uid,
     name:      firebaseUser.displayName ?? firebaseUser.email ?? 'Usuário',
@@ -98,6 +100,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await signInWithEmailAndPassword(auth, email, password);
   };
 
+  // Cadastro com email/senha
+  const signUp = async (name: string, email: string, password: string) => {
+    const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+    const firebaseUser = userCredential.user;
+
+    // Cria o doc do usuário no Firestore
+    const newUser: AppUser = {
+      uid:       firebaseUser.uid,
+      name:      name,
+      email:     firebaseUser.email ?? '',
+      createdAt: new Date(),
+    };
+    await setDoc(doc(db, 'users', firebaseUser.uid), newUser);
+  };
+
+
   // Login com Google
   const loginWithGoogle = async () => {
     const provider = new GoogleAuthProvider();
@@ -109,7 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ currentUser, appUser, loading, login, loginWithGoogle, logout }}>
+    <AuthContext.Provider value={{ currentUser, appUser, loading, login, signUp, loginWithGoogle, logout }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,12 +1,9 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import {
   Upload, FileSpreadsheet, X, CheckCircle, AlertCircle,
   Loader2, PlayCircle, Trash2, Info,
 } from 'lucide-react';
-import {
-  parseShopeeWallet, parseShopeeOrders, parseMLOrders, parseMLStatement,
-  detectFileType, type FileType,
-} from '../../lib/xlsxParser';
+import { type FileType } from '../../lib/xlsxParser';
 import {
   buildShopeeCommissions, buildMLCommissions,
   extractSellerPayments, buildCommissionReport,
@@ -60,10 +57,36 @@ export default function AdminUpload() {
   const [generating, setGenerating] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // ── Web Worker ────────────────────────────────────────────────────────────
+  const workerRef  = useRef<Worker | null>(null);
+  const pendingRef = useRef<Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>>(new Map());
+
+  useEffect(() => {
+    const worker = new Worker(
+      new URL('../../lib/xlsxWorker.ts', import.meta.url),
+      { type: 'module' },
+    );
+    worker.onmessage = (e: MessageEvent<{ id: string; ok: boolean; result?: unknown; error?: string }>) => {
+      const cb = pendingRef.current.get(e.data.id);
+      if (!cb) return;
+      pendingRef.current.delete(e.data.id);
+      if (e.data.ok) cb.resolve(e.data.result);
+      else cb.reject(new Error(e.data.error ?? 'Worker error'));
+    };
+    workerRef.current = worker;
+    return () => worker.terminate();
+  }, []);
+
+  const callWorker = useCallback(<T,>(msg: Record<string, unknown> & { id: string }): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      pendingRef.current.set(msg.id, { resolve: resolve as (v: unknown) => void, reject });
+      workerRef.current!.postMessage(msg);
+    }), []);
+
   const activeSeller = sellers.find((s) => s.id === activeSellerId) ?? sellers[0];
 
   // ── Adicionar arquivos ──────────────────────────────────────────────────
-  const addFiles = useCallback(async (files: FileList | null) => {
+  const addFiles = useCallback((files: FileList | null) => {
     if (!files) return;
     const newEntries: FileEntry[] = Array.from(files).map((file) => ({
       id: `${Date.now()}-${Math.random()}`,
@@ -73,33 +96,36 @@ export default function AdminUpload() {
     }));
     setEntries((prev) => [...prev, ...newEntries]);
 
-    // Detectar tipo automaticamente
-    for (const entry of newEntries) {
-      const ft = await detectFileType(entry.file);
-      setEntries((prev) =>
-        prev.map((e) =>
-          e.id === entry.id ? { ...e, fileType: ft, parseStatus: 'idle' } : e
+    // Detectar todos em paralelo no worker — não bloqueia a UI
+    newEntries.forEach((entry) => {
+      callWorker<FileType>({ id: entry.id, op: 'detect', file: entry.file })
+        .then((ft) =>
+          setEntries((prev) =>
+            prev.map((e) => e.id === entry.id ? { ...e, fileType: ft, parseStatus: 'idle' } : e)
+          )
         )
-      );
-    }
-  }, []);
+        .catch(() =>
+          setEntries((prev) =>
+            prev.map((e) => e.id === entry.id ? { ...e, fileType: 'unknown', parseStatus: 'idle' } : e)
+          )
+        );
+    });
+  }, [callWorker]);
 
   // ── Processar arquivo individual ────────────────────────────────────────
   const processEntry = useCallback(async (id: string) => {
     const entry = entries.find((e) => e.id === id);
-    if (!entry || entry.parseStatus === 'parsing') return;
+    if (!entry || entry.parseStatus === 'parsing' || entry.fileType === 'unknown') return;
 
     setEntries((prev) => prev.map((e) => e.id === id ? { ...e, parseStatus: 'parsing' } : e));
 
     try {
-      let rows: unknown[] = [];
-      switch (entry.fileType) {
-        case 'shopee_wallet':  rows = await parseShopeeWallet(entry.file);  break;
-        case 'shopee_orders':  rows = await parseShopeeOrders(entry.file);  break;
-        case 'ml_orders':      rows = await parseMLOrders(entry.file);      break;
-        case 'ml_statement':   rows = await parseMLStatement(entry.file);   break;
-        default: throw new Error('Tipo de arquivo desconhecido. Verifique se o arquivo correto foi selecionado.');
-      }
+      const rows = await callWorker<unknown[]>({
+        id: `parse-${id}`,
+        op: 'parse',
+        file: entry.file,
+        fileType: entry.fileType as Exclude<FileType, 'unknown'>,
+      });
 
       const periodKey = guessPeriodKey(entry.file.name);
       addDataset({
@@ -113,18 +139,14 @@ export default function AdminUpload() {
       });
 
       setEntries((prev) =>
-        prev.map((e) =>
-          e.id === id ? { ...e, parseStatus: 'done', rowCount: rows.length } : e
-        )
+        prev.map((e) => e.id === id ? { ...e, parseStatus: 'done', rowCount: rows.length } : e)
       );
     } catch (err) {
       setEntries((prev) =>
-        prev.map((e) =>
-          e.id === id ? { ...e, parseStatus: 'error', error: String(err) } : e
-        )
+        prev.map((e) => e.id === id ? { ...e, parseStatus: 'error', error: String(err) } : e)
       );
     }
-  }, [entries, addDataset]);
+  }, [entries, addDataset, callWorker]);
 
   const processAll = useCallback(() => {
     entries

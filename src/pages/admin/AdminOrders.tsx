@@ -1,5 +1,9 @@
-import { useState, useMemo } from 'react';
-import { ShoppingBag, Filter, X } from 'lucide-react';
+import { useMemo } from 'react';
+import { useState } from 'react';
+import { ShoppingBag, Filter, X, Upload } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useReport } from '../../contexts/ReportContext';
+import type { CommissionEntry } from '../../lib/commissionEngine';
 
 type OrderStatus = 'delivered' | 'cancelled' | 'returned' | 'partial_refund' | 'pending' | 'in_transit';
 type CommissionStatus = 'released' | 'pending' | 'cancelled';
@@ -32,19 +36,37 @@ const COMM_MAP: Record<CommissionStatus, { label: string; color: string; bg: str
   cancelled: { label: 'Cancelada',color: 'text-danger',  bg: 'bg-danger-light'  },
 };
 
-// Mock — base: relatório Wilson jan/2026
-const ORDERS: Order[] = [
-  { id:'1',  orderNumber:'SHP-JUL', seller:'Wilson', marketplace:'Shopee',        saleDate:'01/07/2025', receiptDate:'30/09/2025', value:561.08,  commission:48.12,  status:'delivered', commissionStatus:'released'  },
-  { id:'2',  orderNumber:'SHP-AGO', seller:'Wilson', marketplace:'Shopee',        saleDate:'01/08/2025', receiptDate:'18/10/2025', value:309.31,  commission:670.97, status:'delivered', commissionStatus:'released'  },
-  { id:'3',  orderNumber:'SHP-SET', seller:'Wilson', marketplace:'Shopee',        saleDate:'01/09/2025', receiptDate:'07/11/2025', value:555.72,  commission:363.14, status:'delivered', commissionStatus:'released'  },
-  { id:'4',  orderNumber:'SHP-OUT', seller:'Wilson', marketplace:'Shopee',        saleDate:'01/10/2025', receiptDate:'10/11/2025', value:991.84,  commission:890.76, status:'delivered', commissionStatus:'released'  },
-  { id:'5',  orderNumber:'SHP-NOV', seller:'Wilson', marketplace:'Shopee',        saleDate:'01/11/2025', receiptDate:'05/12/2025', value:346.13,  commission:622.66, status:'delivered', commissionStatus:'released'  },
-  { id:'6',  orderNumber:'SHP-DEZ', seller:'Wilson', marketplace:'Shopee',        saleDate:'01/12/2025', receiptDate:'12/12/2025', value:0,       commission:295.10, status:'delivered', commissionStatus:'released'  },
-  { id:'7',  orderNumber:'ML-OUT',  seller:'Wilson', marketplace:'Mercado Livre', saleDate:'01/10/2025', receiptDate:'10/11/2025', value:302.58,  commission:18.15,  status:'delivered', commissionStatus:'released'  },
-  { id:'8',  orderNumber:'ML-NOV',  seller:'Wilson', marketplace:'Mercado Livre', saleDate:'01/11/2025', receiptDate:'05/12/2025', value:6855.27, commission:411.32, status:'delivered', commissionStatus:'released'  },
-  { id:'9',  orderNumber:'ML-DEZ',  seller:'Wilson', marketplace:'Mercado Livre', saleDate:'01/12/2025', receiptDate:'—',          value:1050.64, commission:63.04,  status:'delivered', commissionStatus:'pending'   },
-  { id:'10', orderNumber:'ML-JAN',  seller:'Wilson', marketplace:'Mercado Livre', saleDate:'01/01/2026', receiptDate:'—',          value:0,       commission:0,      status:'pending',   commissionStatus:'pending'   },
-];
+function entryToOrder(e: CommissionEntry, sellerName: string): Order {
+  let status: OrderStatus;
+  if (e.isPending) {
+    status = 'pending';
+  } else if (!e.earnsCommission) {
+    const reason = (e.noCommissionReason ?? '').toLowerCase();
+    if (reason.includes('cancelad')) status = 'cancelled';
+    else if (reason.includes('devoluç') || reason.includes('devolucao')) status = 'returned';
+    else status = 'cancelled';
+  } else {
+    status = 'delivered';
+  }
+
+  const commissionStatus: CommissionStatus =
+    e.earnsCommission && !e.isPending ? 'released' :
+    e.isPending ? 'pending' :
+    'cancelled';
+
+  return {
+    id: e.id,
+    orderNumber: e.orderId ?? e.id,
+    seller: sellerName,
+    marketplace: e.channel === 'shopee' ? 'Shopee' : 'Mercado Livre',
+    saleDate: e.date || '—',
+    receiptDate: e.releaseDate ?? '—',
+    value: e.baseAmount,
+    commission: e.commissionValue,
+    status,
+    commissionStatus,
+  };
+}
 
 function fmt(v: number) { return v.toLocaleString('pt-BR', { style:'currency', currency:'BRL' }); }
 function Badge({ label, color, bg }: { label:string; color:string; bg:string }) {
@@ -52,18 +74,24 @@ function Badge({ label, color, bg }: { label:string; color:string; bg:string }) 
 }
 
 export default function AdminOrders() {
+  const { report } = useReport();
   const [filterMP, setFilterMP] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterComm, setFilterComm] = useState('');
   const [filterSeller, setFilterSeller] = useState('');
   const [showFilters, setShowFilters] = useState(false);
 
-  const filtered = useMemo(() => ORDERS.filter(o =>
+  const orders: Order[] = useMemo(() => {
+    if (!report) return [];
+    return report.entries.map(e => entryToOrder(e, report.sellerName));
+  }, [report]);
+
+  const filtered = useMemo(() => orders.filter(o =>
     (!filterMP     || o.marketplace === filterMP) &&
     (!filterStatus || o.status === filterStatus) &&
     (!filterComm   || o.commissionStatus === filterComm) &&
     (!filterSeller || o.seller.toLowerCase().includes(filterSeller.toLowerCase()))
-  ), [filterMP, filterStatus, filterComm, filterSeller]);
+  ), [orders, filterMP, filterStatus, filterComm, filterSeller]);
 
   const totalValue      = filtered.reduce((s, o) => s + o.value, 0);
   const totalCommission = filtered.reduce((s, o) => s + o.commission, 0);
@@ -72,6 +100,26 @@ export default function AdminOrders() {
   const clearFilters = () => { setFilterMP(''); setFilterStatus(''); setFilterComm(''); setFilterSeller(''); };
 
   const selectCls = 'text-sm px-3 py-2 rounded-lg border border-gray-300 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none bg-white';
+
+  if (!report) {
+    return (
+      <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4 text-center px-4">
+        <ShoppingBag size={40} className="text-gray-300" />
+        <div>
+          <h2 className="text-xl font-bold text-gray-900">Nenhum dado disponível</h2>
+          <p className="text-gray-500 text-sm mt-1">
+            Faça upload dos relatórios e gere o relatório de comissões para ver os pedidos.
+          </p>
+        </div>
+        <Link
+          to="/admin/upload"
+          className="flex items-center gap-2 bg-primary hover:bg-primary-dark text-white font-semibold px-5 py-2.5 rounded-xl transition-colors text-sm"
+        >
+          <Upload size={16} /> Fazer Upload
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

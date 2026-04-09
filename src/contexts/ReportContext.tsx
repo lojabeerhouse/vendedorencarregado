@@ -1,7 +1,8 @@
 import {
-  createContext, useContext, useState, useCallback, type ReactNode,
+  createContext, useContext, useState, useEffect, useCallback, type ReactNode,
 } from 'react';
 import type { CommissionReport } from '../lib/commissionEngine';
+import { useAuth } from './AuthContext';
 
 export type FileType = 'shopee_wallet' | 'shopee_orders' | 'ml_orders' | 'ml_statement';
 
@@ -38,20 +39,55 @@ interface ReportContextType {
 
 const ReportContext = createContext<ReportContextType | null>(null);
 
-const DEFAULT_SELLERS: SellerConfig[] = [
-  {
-    id: 'wilson',
-    name: 'Wilson Cruz de Andrade Junior',
-    pct: 0.06,
-    bankAliases: ['Wilson Cruz de Andrade Junior'],
-  },
-];
+function load<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) return JSON.parse(raw) as T;
+  } catch { /* ignore */ }
+  return fallback;
+}
 
 export function ReportProvider({ children }: { children: ReactNode }) {
-  const [datasets, setDatasets] = useState<UploadedDataset[]>([]);
-  const [report, setReport] = useState<CommissionReport | null>(null);
-  const [sellers, setSellers] = useState<SellerConfig[]>(DEFAULT_SELLERS);
-  const [activeSellerId, setActiveSellerId] = useState('wilson');
+  const { currentUser } = useAuth();
+  const uid = currentUser?.uid;
+
+  const [datasets, setDatasets] = useState<UploadedDataset[]>(() =>
+    uid ? load(`report_datasets_${uid}`, []) : [],
+  );
+  const [report, setReport] = useState<CommissionReport | null>(() =>
+    uid ? load(`report_report_${uid}`, null) : null,
+  );
+  const [sellers, setSellers] = useState<SellerConfig[]>(() =>
+    uid ? load(`report_sellers_${uid}`, []) : [],
+  );
+  const [activeSellerId, setActiveSellerId] = useState<string>(() =>
+    uid ? load(`report_activeSeller_${uid}`, '') : '',
+  );
+
+  // Recarrega ao trocar de usuário
+  useEffect(() => {
+    setDatasets(uid ? load(`report_datasets_${uid}`, []) : []);
+    setReport(uid ? load(`report_report_${uid}`, null) : null);
+    setSellers(uid ? load(`report_sellers_${uid}`, []) : []);
+    setActiveSellerId(uid ? load(`report_activeSeller_${uid}`, '') : '');
+  }, [uid]);
+
+  // Persiste ao mudar
+  useEffect(() => {
+    if (uid) localStorage.setItem(`report_datasets_${uid}`, JSON.stringify(datasets));
+  }, [datasets, uid]);
+
+  useEffect(() => {
+    if (uid) localStorage.setItem(`report_report_${uid}`, JSON.stringify(report));
+  }, [report, uid]);
+
+  useEffect(() => {
+    if (uid) localStorage.setItem(`report_sellers_${uid}`, JSON.stringify(sellers));
+  }, [sellers, uid]);
+
+  useEffect(() => {
+    if (uid) localStorage.setItem(`report_activeSeller_${uid}`, JSON.stringify(activeSellerId));
+  }, [activeSellerId, uid]);
 
   const addDataset = useCallback((ds: UploadedDataset) => {
     setDatasets((prev) => {

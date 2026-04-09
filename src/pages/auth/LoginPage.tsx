@@ -4,33 +4,65 @@ import { useNavigate } from 'react-router-dom';
 import { DollarSign, Loader2 } from 'lucide-react';
 
 export default function LoginPage() {
-  const { login, loginWithGoogle, currentUser, loading: authLoading } = useAuth();
+  const { login, signUp, loginWithGoogle, currentUser, loading: authLoading } = useAuth();
   const navigate = useNavigate();
 
-  // Redireciona automaticamente se já autenticado (ex: retorno do redirect do Google)
+  // State for form mode
+  const [isSignUp, setIsSignUp] = useState(false);
+
+  // Redireciona automaticamente se já autenticado
   useEffect(() => {
     if (!authLoading && currentUser) {
       navigate('/admin/dashboard', { replace: true });
     }
   }, [currentUser, authLoading, navigate]);
+
+  // Form state
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const clearForm = () => {
+    setName('');
+    setEmail('');
+    setPassword('');
+    setError('');
+  };
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) {
-      setError('Preencha e-mail e senha.');
+    if (isSignUp && !name) {
+      setError('Preencha seu nome.');
       return;
     }
+    if (!email || !password) {
+      setError(isSignUp ? 'Preencha todos os campos para criar a conta.' : 'Preencha e-mail e senha.');
+      return;
+    }
+    if (isSignUp && password.length < 6) {
+        setError('A senha deve ter pelo menos 6 caracteres.');
+        return;
+    }
+
     setError('');
     setLoading(true);
+
     try {
-      await login(email, password);
+      if (isSignUp) {
+        await signUp(name, email, password);
+      } else {
+        await login(email, password);
+      }
       navigate('/admin/dashboard');
-    } catch {
-      setError('E-mail ou senha incorretos.');
+    } catch (err) {
+        console.error(err);
+        if (isSignUp) {
+            setError('Não foi possível criar a conta. Verifique o e-mail ou tente outra senha.');
+        } else {
+            setError('E-mail ou senha incorretos.');
+        }
     } finally {
       setLoading(false);
     }
@@ -45,7 +77,7 @@ export default function LoginPage() {
     } catch (err: unknown) {
       console.error('Google sign-in error:', err);
       const code = (err as { code?: string })?.code ?? '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         // usuário fechou o popup — não precisa mostrar erro
       } else if (code === 'auth/popup-blocked') {
         setError('Popup bloqueado pelo navegador. Permita popups para este site e tente novamente.');
@@ -59,6 +91,11 @@ export default function LoginPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const toggleFormMode = () => {
+    setIsSignUp(!isSignUp);
+    clearForm();
   };
 
   return (
@@ -75,15 +112,29 @@ export default function LoginPage() {
 
         {/* Card */}
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 space-y-5">
-          <h2 className="text-lg font-semibold text-gray-900">Entrar na sua conta</h2>
+          <h2 className="text-lg font-semibold text-gray-900">
+            {isSignUp ? 'Criar nova conta' : 'Entrar na sua conta'}
+          </h2>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleFormSubmit} className="space-y-4">
+            {isSignUp && (
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Nome</label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Seu nome completo"
+                  autoComplete="name"
+                  className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                />
+              </div>
+            )}
+
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Email / Usuário
-              </label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
               <input
-                type="text"
+                type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="seu@email.com"
@@ -93,15 +144,13 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Senha
-              </label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Senha</label>
               <input
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                autoComplete="current-password"
+                autoComplete={isSignUp ? 'new-password' : 'current-password'}
                 className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
               />
             </div>
@@ -118,7 +167,7 @@ export default function LoginPage() {
               className="w-full flex items-center justify-center gap-2 bg-primary hover:bg-primary-dark disabled:bg-gray-300 text-white font-semibold py-2.5 rounded-xl transition-colors"
             >
               {loading ? <Loader2 size={18} className="animate-spin" /> : null}
-              {loading ? 'Entrando…' : 'Entrar'}
+              {loading ? (isSignUp ? 'Criando conta…' : 'Entrando…') : (isSignUp ? 'Criar conta' : 'Entrar')}
             </button>
           </form>
 
@@ -136,7 +185,7 @@ export default function LoginPage() {
             disabled={loading}
             className="w-full flex items-center justify-center gap-2 border border-gray-200 hover:border-gray-300 text-gray-700 font-medium py-2.5 rounded-xl transition-colors text-sm disabled:opacity-50"
           >
-            <svg width="18" height="18" viewBox="0 0 18 18">
+             <svg width="18" height="18" viewBox="0 0 18 18">
               <path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z"/>
               <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"/>
               <path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z"/>
@@ -144,6 +193,13 @@ export default function LoginPage() {
             </svg>
             Entrar com Google
           </button>
+
+          <div className="text-center text-sm text-gray-600">
+            {isSignUp ? 'Já tem uma conta?' : 'Não tem uma conta?'}{' '}
+            <button onClick={toggleFormMode} className="font-semibold text-primary hover:underline">
+              {isSignUp ? 'Faça login' : 'Crie uma agora'}
+            </button>
+          </div>
         </div>
       </div>
     </div>
