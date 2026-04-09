@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { FileSpreadsheet, CheckCircle, AlertCircle, Clock, X, ChevronDown } from 'lucide-react';
-import { useAppData } from '../../contexts/AppDataContext';
+import { useAppData } from '../../contexts/useAppData';
 
 function fmt(v: number) {
   return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -103,7 +103,7 @@ function PendingCard({ tx, sellers, onConfirm, onReject, onReassign }: {
 }
 
 // ── Main ─────────────────────────────────────────────────────────────────────
-export default function AdminTransactions() {
+export default function EncarregadoTransactions() {
   const { transactions, sellers, confirmMatch, rejectMatch, reassignMatch } = useAppData();
   const [filterSource, setFilterSource] = useState('');
   const [filterStatus, setFilterStatus] = useState('');

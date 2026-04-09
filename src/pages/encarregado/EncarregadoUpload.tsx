@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Upload, FileSpreadsheet, X, CheckCircle, AlertCircle,
   Loader2, PlayCircle, Trash2, Info,
@@ -8,7 +9,7 @@ import {
   buildShopeeCommissions, buildMLCommissions,
   extractSellerPayments, buildCommissionReport,
 } from '../../lib/commissionEngine';
-import { useReport } from '../../contexts/ReportContext';
+import { useReport } from '../../contexts/useReport';
 
 // ── Tipos ──────────────────────────────────────────────────────────────────
 
@@ -50,7 +51,7 @@ const INSTRUCTIONS = [
 
 // ── Componente ────────────────────────────────────────────────────────────
 
-export default function AdminUpload() {
+export default function EncarregadoUpload() {
   const { datasets, addDataset, removeDataset, clearDatasets, report, setReport, sellers, activeSellerId } = useReport();
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -83,7 +84,7 @@ export default function AdminUpload() {
       workerRef.current!.postMessage(msg);
     }), []);
 
-  const activeSeller = sellers.find((s) => s.id === activeSellerId) ?? sellers[0];
+  const activeSeller = sellers.find((s) => s.id === activeSellerId) ?? sellers[0] ?? null;
 
   // ── Adicionar arquivos ──────────────────────────────────────────────────
   const addFiles = useCallback((files: FileList | null) => {
@@ -175,6 +176,8 @@ export default function AdminUpload() {
       const mlStatements = datasets
         .filter((d) => d.fileType === 'ml_statement')
         .flatMap((d) => d.rawData) as import('../../lib/xlsxParser').MLStatementRow[];
+
+      if (!activeSeller) throw new Error('Nenhum vendedor configurado. Acesse Config. Comissões primeiro.');
 
       const shopeeEntries = buildShopeeCommissions(shopeeWallets, shopeeOrders, activeSeller.pct);
       const mlEntries     = buildMLCommissions(mlStatements, mlOrders, activeSeller.pct);
@@ -378,18 +381,27 @@ export default function AdminUpload() {
 
           {/* Gerar relatório */}
           <div className="border-t border-gray-100 pt-4">
+            {!activeSeller && (
+              <div className="mb-3 flex items-center gap-2 text-sm text-amber-700 bg-amber-50 rounded-xl px-4 py-2.5 border border-amber-200">
+                Nenhum vendedor configurado. Acesse <Link to="/encarregado/seller-config" className="font-semibold underline">Config. Comissões</Link> para criar um vendedor antes de gerar o relatório.
+              </div>
+            )}
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-semibold text-gray-900">
-                  Vendedor: <span className="text-primary">{activeSeller.name}</span>
-                </p>
-                <p className="text-xs text-gray-500">
-                  Comissão: {(activeSeller.pct * 100).toFixed(0)}% sobre total líquido
-                </p>
+                {activeSeller && (
+                  <>
+                    <p className="text-sm font-semibold text-gray-900">
+                      Vendedor: <span className="text-primary">{activeSeller.name}</span>
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      Comissão: {(activeSeller.pct * 100).toFixed(0)}% sobre total líquido
+                    </p>
+                  </>
+                )}
               </div>
               <button
                 onClick={generateReport}
-                disabled={generating}
+                disabled={generating || !activeSeller}
                 className="flex items-center gap-2 bg-primary hover:bg-primary-dark disabled:bg-gray-300 text-white font-semibold px-6 py-2.5 rounded-xl transition-colors"
               >
                 {generating ? (

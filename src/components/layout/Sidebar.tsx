@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import {
   LayoutDashboard,
   Users,
@@ -112,10 +112,10 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
         <div className="p-4 border-t border-gray-200">
           <div className="flex items-center gap-3 mb-3 px-2">
             <div className="w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center text-sm font-bold">
-              {appUser?.name?.charAt(0) || 'U'}
+              {(appUser?.displayName ?? '').charAt(0) || 'U'}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-gray-900 truncate">{appUser?.name}</p>
+              <p className="text-sm font-medium text-gray-900 truncate">{appUser?.displayName}</p>
               <p className="text-xs text-gray-500 truncate">{appUser?.email}</p>
             </div>
           </div>

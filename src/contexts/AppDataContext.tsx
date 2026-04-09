@@ -1,104 +1,131 @@
-import { createContext, useContext, useState, useEffect } from 'react';
-import type { ReactNode } from 'react';
+import { useState, useEffect, type ReactNode, useCallback } from 'react';
+import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import { useAuth } from './useAuth';
 import type { Seller } from '../types';
 import type { MatchedTransaction } from '../lib/transactionMatcher';
-import { useAuth } from './AuthContext';
+import { AppDataContext } from './useAppData';
+import {
+  fetchTransactions,
+  saveTransactionDoc,
+} from '../lib/firestoreService';
 
-// ── Context type ─────────────────────────────────────────────────────────────
-interface AppDataContextType {
-  // Sellers
-  sellers: Seller[];
-  addSeller:    (data: Omit<Seller, 'id' | 'createdAt'>) => void;
-  updateSeller: (seller: Seller) => void;
-  deleteSeller: (id: string) => void;
+export default function AppDataProvider({ children }: { children: ReactNode }) {
+  const { appUser, loading: authLoading } = useAuth();
+  const [sellers, setSellers] = useState<Seller[]>([]);
+  const [transactions, setTransactions] = useState<MatchedTransaction[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  // Transactions
-  transactions: MatchedTransaction[];
-  addTransactions:    (txs: MatchedTransaction[]) => void;
-  confirmMatch:       (id: string, sellerId: string) => void;
-  rejectMatch:        (id: string) => void;
-  reassignMatch:      (id: string, sellerId: string) => void;
-}
-
-const AppDataContext = createContext<AppDataContextType | null>(null);
-
-export function useAppData() {
-  const ctx = useContext(AppDataContext);
-  if (!ctx) throw new Error('useAppData must be used within AppDataProvider');
-  return ctx;
-}
-
-function load<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw) return JSON.parse(raw) as T;
-  } catch { /* ignore */ }
-  return fallback;
-}
-
-// ── Provider ─────────────────────────────────────────────────────────────────
-export function AppDataProvider({ children }: { children: ReactNode }) {
-  const { currentUser } = useAuth();
-  const uid = currentUser?.uid;
-
-  const [sellers, setSellers] = useState<Seller[]>(() =>
-    uid ? load(`app_sellers_${uid}`, []) : [],
-  );
-  const [transactions, setTransactions] = useState<MatchedTransaction[]>(() =>
-    uid ? load(`app_transactions_${uid}`, []) : [],
-  );
-
-  // Recarrega dados ao trocar de usuário
-  useEffect(() => {
-    setSellers(uid ? load(`app_sellers_${uid}`, []) : []);
-    setTransactions(uid ? load(`app_transactions_${uid}`, []) : []);
-  }, [uid]);
-
-  // Persiste apenas quando autenticado
-  useEffect(() => {
-    if (uid) localStorage.setItem(`app_sellers_${uid}`, JSON.stringify(sellers));
-  }, [sellers, uid]);
+  const getSellersCollection = useCallback(() => {
+    if (!appUser) return null;
+    return collection(db, 'users', appUser.uid, 'sellers');
+  }, [appUser]);
 
   useEffect(() => {
-    if (uid) localStorage.setItem(`app_transactions_${uid}`, JSON.stringify(transactions));
-  }, [transactions, uid]);
+    const coll = getSellersCollection();
+    if (!coll) {
+      setSellers([]);
+      setLoading(false);
+      return;
+    }
 
-  // ── Seller operations ────────────────────────────────────────────────────
-  const addSeller = (data: Omit<Seller, 'id' | 'createdAt'>) =>
-    setSellers(prev => [...prev, { ...data, id: Date.now().toString(), createdAt: new Date() }]);
+    setLoading(true);
+    const unsub = onSnapshot(coll, (snap) => {
+      const docs: Seller[] = snap.docs.map(d => ({ id: d.id, ...d.data() } as Seller));
+      setSellers(docs);
+      setLoading(false);
+    }, (err) => {
+      console.error('Snapshot error:', err);
+      setSellers([]);
+      setLoading(false);
+    });
 
-  const updateSeller = (seller: Seller) =>
-    setSellers(prev => prev.map(s => s.id === seller.id ? seller : s));
+    return unsub;
+  }, [getSellersCollection]);
 
-  const deleteSeller = (id: string) =>
-    setSellers(prev => prev.filter(s => s.id !== id));
+  useEffect(() => {
+    if (!appUser) {
+      setTransactions([]);
+      return;
+    }
+    fetchTransactions(appUser.uid)
+      .then(setTransactions)
+      .catch(err => console.error('fetchTransactions error:', err));
+  }, [appUser]);
 
-  // ── Transaction operations ───────────────────────────────────────────────
-  const addTransactions = (txs: MatchedTransaction[]) =>
-    setTransactions(prev => [...txs, ...prev]);
-
-  const confirmMatch = (id: string, sellerId: string) => {
-    const seller = sellers.find(s => s.id === sellerId);
-    setTransactions(prev => prev.map(t =>
-      t.id === id
-        ? { ...t, matchStatus: 'matched', matchType: 'manual', matchedSellerId: sellerId, matchedSellerName: seller?.name, candidateSellers: undefined }
-        : t,
-    ));
+  const addSeller = async (sellerData: Omit<Seller, 'id'>) => {
+    const coll = getSellersCollection();
+    if (!coll) throw new Error('User not authenticated');
+    await addDoc(coll, sellerData);
   };
 
-  const rejectMatch = (id: string) =>
-    setTransactions(prev => prev.map(t =>
-      t.id === id
-        ? { ...t, matchStatus: 'unmatched', matchedSellerId: undefined, matchedSellerName: undefined, candidateSellers: undefined }
-        : t,
-    ));
+  const updateSeller = async (sellerData: Seller) => {
+    const coll = getSellersCollection();
+    if (!coll) throw new Error('User not authenticated');
+    const { id, ...data } = sellerData;
+    await updateDoc(doc(coll, id), data);
+  };
 
-  const reassignMatch = (id: string, sellerId: string) => confirmMatch(id, sellerId);
+  const deleteSeller = async (sellerId: string) => {
+    const coll = getSellersCollection();
+    if (!coll) throw new Error('User not authenticated');
+    await deleteDoc(doc(coll, sellerId));
+  };
+
+  const confirmMatch = (id: string, _sellerId?: string) => {
+    setTransactions(prev => prev.map(t => {
+      if (t.id !== id) return t;
+      const updated: MatchedTransaction = { ...t, matchStatus: 'matched', matchType: 'manual' };
+      if (appUser) saveTransactionDoc(appUser.uid, updated).catch(console.error);
+      return updated;
+    }));
+  };
+
+  const rejectMatch = (id: string) => {
+    setTransactions(prev => prev.map(t => {
+      if (t.id !== id) return t;
+      const updated: MatchedTransaction = {
+        ...t,
+        matchStatus: 'unmatched',
+        matchedSellerId: undefined,
+        matchedSellerName: undefined,
+        confidence: undefined,
+        candidateSellers: undefined,
+      };
+      if (appUser) saveTransactionDoc(appUser.uid, updated).catch(console.error);
+      return updated;
+    }));
+  };
+
+  const reassignMatch = (id: string, sellerId: string) => {
+    const seller = sellers.find(s => s.id === sellerId);
+    if (!seller) return;
+    setTransactions(prev => prev.map(t => {
+      if (t.id !== id) return t;
+      const updated: MatchedTransaction = {
+        ...t,
+        matchStatus: 'matched',
+        matchType: 'manual',
+        matchedSellerId: sellerId,
+        matchedSellerName: seller.name,
+        confidence: 1,
+      };
+      if (appUser) saveTransactionDoc(appUser.uid, updated).catch(console.error);
+      return updated;
+    }));
+  };
 
   return (
     <AppDataContext.Provider value={{
-      sellers, addSeller, updateSeller, deleteSeller,
-      transactions, addTransactions, confirmMatch, rejectMatch, reassignMatch,
+      sellers,
+      loading: authLoading || loading,
+      addSeller,
+      updateSeller,
+      deleteSeller,
+      transactions,
+      confirmMatch,
+      rejectMatch,
+      reassignMatch,
     }}>
       {children}
     </AppDataContext.Provider>

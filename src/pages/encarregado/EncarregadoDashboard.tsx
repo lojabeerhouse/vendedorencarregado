@@ -8,18 +8,16 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, PieChart, Pie, Cell, Legend,
 } from 'recharts';
-import { useReport } from '../../contexts/ReportContext';
+import { useReport } from '../../contexts/useReport';
 
 function brl(v: number) {
   return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
-// Formatter tipado corretamente para o Recharts
 const tooltipFormatter = (value: unknown) => {
   return [brl(Number(value ?? 0)), ''];
 };
 
-// ── Empty state ────────────────────────────────────────────────────────────
 function EmptyState() {
   return (
     <div className="min-h-[60vh] flex flex-col items-center justify-center gap-6 text-center px-4">
@@ -71,30 +69,35 @@ function StepCard({ step, title, desc }: { step: string; title: string; desc: st
   );
 }
 
-// ── Dashboard com dados ────────────────────────────────────────────────────
 export default function EncarregadoDashboard() {
   const { report, datasets } = useReport();
+
+  const chartData = useMemo(() =>
+    report?.periods.map((p) => ({
+      name: p.label.slice(0, 3) + '/' + p.key.slice(2, 4),
+      Comissão: p.commission,
+      Pago: p.paid,
+    })) ?? [],
+    [report?.periods]
+  );
+
+  const recentEntries = useMemo(() =>
+    report?.entries
+      .filter(e => e.earnsCommission && e.releaseDate)
+      .sort((a, b) => (b.releaseDate ?? '').localeCompare(a.releaseDate ?? ''))
+      .slice(0, 8) ?? [],
+    [report?.entries]
+  );
 
   if (!report) return <EmptyState />;
 
   const {
     totalEarned, totalPaid, currentBalance, pendingFutureCommission,
-    periods, entries, sellerName, pct,
+    periods, sellerName, pct,
   } = report;
 
   const isAdiantado = currentBalance < 0;
 
-  // Gráfico barras por período
-  const chartData = useMemo(() =>
-    periods.map((p) => ({
-      name: p.label.slice(0, 3) + '/' + p.key.slice(2, 4),
-      Comissão: p.commission,
-      Pago: p.paid,
-    })),
-    [periods]
-  );
-
-  // Pizza por canal
   const shopeeTotal = periods
     .filter(p => p.channel === 'shopee')
     .reduce((s, p) => s + p.commission, 0);
@@ -107,16 +110,6 @@ export default function EncarregadoDashboard() {
   ].filter(d => d.value > 0);
   const PIE_COLORS = ['#f97316', '#eab308'];
 
-  // Últimas entradas com comissão
-  const recentEntries = useMemo(() =>
-    entries
-      .filter(e => e.earnsCommission && e.releaseDate)
-      .sort((a, b) => (b.releaseDate ?? '').localeCompare(a.releaseDate ?? ''))
-      .slice(0, 8),
-    [entries]
-  );
-
-  // Contadores de datasets
   const dsShopeeWallet = datasets.filter(d => d.fileType === 'shopee_wallet').length;
   const dsShopeeOrders = datasets.filter(d => d.fileType === 'shopee_orders').length;
   const dsMLOrders     = datasets.filter(d => d.fileType === 'ml_orders').length;
@@ -124,7 +117,6 @@ export default function EncarregadoDashboard() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
@@ -140,7 +132,6 @@ export default function EncarregadoDashboard() {
         </Link>
       </div>
 
-      {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           label="Comissão Gerada"
@@ -172,9 +163,7 @@ export default function EncarregadoDashboard() {
         />
       </div>
 
-      {/* Gráficos */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Barras */}
         <div className="lg:col-span-2 bg-white rounded-2xl border border-gray-200 p-5">
           <h3 className="font-semibold text-gray-900 mb-4">Comissão vs Pago por Período</h3>
           {chartData.length > 0 ? (
@@ -196,7 +185,6 @@ export default function EncarregadoDashboard() {
           )}
         </div>
 
-        {/* Pizza canal */}
         <div className="bg-white rounded-2xl border border-gray-200 p-5">
           <h3 className="font-semibold text-gray-900 mb-4">Por Canal</h3>
           {pieData.length > 0 ? (
@@ -230,7 +218,6 @@ export default function EncarregadoDashboard() {
         </div>
       </div>
 
-      {/* Tabela liberações recentes */}
       <div className="bg-white rounded-2xl border border-gray-200 p-5">
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-semibold text-gray-900">Últimas Liberações com Comissão</h3>
@@ -283,7 +270,6 @@ export default function EncarregadoDashboard() {
         )}
       </div>
 
-      {/* Arquivos carregados */}
       <div className="bg-white rounded-2xl border border-gray-200 p-5">
         <h3 className="font-semibold text-gray-900 mb-4 flex items-center gap-2">
           <ShoppingBag size={18} className="text-primary" /> Arquivos Carregados
@@ -321,7 +307,6 @@ export default function EncarregadoDashboard() {
   );
 }
 
-// ── KPI Card ────────────────────────────────────────────────────────────────
 function KpiCard({ label, value, icon, color, sub }: {
   label: string; value: string; icon: React.ReactNode; color: string; sub?: string;
 }) {

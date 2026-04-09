@@ -9,7 +9,7 @@ import {
   ResponsiveContainer, Legend,
 } from 'recharts';
 import { Link } from 'react-router-dom';
-import { useReport } from '../../contexts/ReportContext';
+import { useReport } from '../../contexts/useReport';
 import type { CommissionPeriod, CommissionEntry, SellerPaymentEntry } from '../../lib/commissionEngine';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

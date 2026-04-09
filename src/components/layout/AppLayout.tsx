@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Outlet, Navigate } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import Sidebar from './Sidebar';
 import { Menu } from 'lucide-react';
 
 export default function AppLayout() {
-  const { currentUser, loading } = useAuth();
+  const { appUser, loading } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   if (loading) {
@@ -16,7 +16,7 @@ export default function AppLayout() {
     );
   }
 
-  if (!currentUser) return <Navigate to="/login" />;
+  if (!appUser) return <Navigate to="/login" />;
 
   return (
     <div className="min-h-screen flex bg-gray-50">

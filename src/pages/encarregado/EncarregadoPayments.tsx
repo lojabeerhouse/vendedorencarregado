@@ -1,28 +1,34 @@
-import { useState } from 'react';
-import { Plus, DollarSign, X, TrendingDown } from 'lucide-react';
-import { useAppData } from '../../contexts/AppDataContext';
-
-interface Payment {
-  id: string;
-  date: string;
-  seller: string;
-  amount: number;
-  method: 'pix' | 'transfer' | 'cash';
-  notes: string;
-}
+import { useState, useEffect } from 'react';
+import { Plus, DollarSign, X, TrendingDown, Trash2 } from 'lucide-react';
+import { useAuth } from '../../contexts/useAuth';
+import { useAppData } from '../../contexts/useAppData';
+import {
+  fetchManualPayments, saveManualPayment, deleteManualPaymentDoc,
+  type ManualPayment,
+} from '../../lib/firestoreService';
 
 const METHOD_MAP = {
-  pix:      { label: 'PIX',            color: 'bg-blue-50 text-blue-600' },
-  transfer: { label: 'Transferência',  color: 'bg-purple-50 text-purple-600' },
-  cash:     { label: 'Dinheiro',       color: 'bg-green-50 text-green-600' },
+  pix:      { label: 'PIX',           color: 'bg-blue-50 text-blue-600' },
+  transfer: { label: 'Transferência', color: 'bg-purple-50 text-purple-600' },
+  cash:     { label: 'Dinheiro',      color: 'bg-green-50 text-green-600' },
 };
 
 function fmt(v: number) { return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
 
 const inputCls = 'w-full px-3 py-2 text-sm rounded-lg border border-gray-300 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all';
 
-function PaymentModal({ sellerNames, onSave, onClose }: { sellerNames: string[]; onSave: (p: Omit<Payment,'id'>) => void; onClose: () => void }) {
-  const emptyForm = { seller: sellerNames[0] ?? '', amount: '', method: 'pix' as Payment['method'], notes: '', date: '' };
+function PaymentModal({ sellerNames, onSave, onClose }: {
+  sellerNames: string[];
+  onSave: (p: Omit<ManualPayment, 'id'>) => void;
+  onClose: () => void;
+}) {
+  const emptyForm = {
+    seller: sellerNames[0] ?? '',
+    amount: '',
+    method: 'pix' as ManualPayment['method'],
+    notes: '',
+    date: '',
+  };
   const [form, setForm] = useState(emptyForm);
   const set = (k: keyof typeof form, v: string) => setForm(f => ({ ...f, [k]: v }));
 
@@ -30,7 +36,7 @@ function PaymentModal({ sellerNames, onSave, onClose }: { sellerNames: string[];
     e.preventDefault();
     const amount = parseFloat(form.amount);
     if (isNaN(amount) || amount <= 0) return;
-    onSave({ ...form, amount, method: form.method as Payment['method'] });
+    onSave({ ...form, amount });
   };
 
   return (
@@ -77,7 +83,7 @@ function PaymentModal({ sellerNames, onSave, onClose }: { sellerNames: string[];
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Forma de pagamento</label>
             <div className="flex gap-2">
-              {(Object.entries(METHOD_MAP) as [Payment['method'], typeof METHOD_MAP[keyof typeof METHOD_MAP]][]).map(([k, v]) => (
+              {(Object.entries(METHOD_MAP) as [ManualPayment['method'], typeof METHOD_MAP[keyof typeof METHOD_MAP]][]).map(([k, v]) => (
                 <button
                   key={k} type="button"
                   onClick={() => set('method', k)}
@@ -114,25 +120,40 @@ function PaymentModal({ sellerNames, onSave, onClose }: { sellerNames: string[];
 }
 
 export default function EncarregadoPayments() {
+  const { currentUser } = useAuth();
+  const uid = currentUser?.uid;
   const { sellers } = useAppData();
   const sellerNames = sellers.map(s => s.name);
 
-  const [payments, setPayments] = useState<Payment[]>([]);
-  const [modal, setModal] = useState(false);
+  const [payments, setPayments] = useState<ManualPayment[]>([]);
+  const [modal, setModal]       = useState(false);
   const [filterSeller, setFilterSeller] = useState('');
 
-  const filtered = payments.filter(p =>
-    !filterSeller || p.seller === filterSeller
-  );
+  useEffect(() => {
+    if (uid) {
+      fetchManualPayments(uid).then(setPayments).catch(console.error);
+    }
+  }, [uid]);
 
+  const filtered   = payments.filter(p => !filterSeller || p.seller === filterSeller);
   const totalPaid  = filtered.reduce((s, p) => s + p.amount, 0);
   const totalGeral = payments.reduce((s, p) => s + p.amount, 0);
 
-  const handleSave = (p: Omit<Payment,'id'>) => {
-    const [y, m, d] = p.date.split('-');
-    const formatted = `${d}/${m}/${y}`;
-    setPayments(prev => [{ ...p, id: Date.now().toString(), date: formatted }, ...prev]);
+  const handleSave = (data: Omit<ManualPayment, 'id'>) => {
+    const [y, m, d] = data.date.split('-');
+    const payment: ManualPayment = {
+      ...data,
+      id:   crypto.randomUUID(),
+      date: `${d}/${m}/${y}`,
+    };
+    setPayments(prev => [payment, ...prev]);
+    if (uid) saveManualPayment(uid, payment).catch(console.error);
     setModal(false);
+  };
+
+  const handleDelete = (id: string) => {
+    setPayments(prev => prev.filter(p => p.id !== id));
+    if (uid) deleteManualPaymentDoc(uid, id).catch(console.error);
   };
 
   const selectCls = 'text-sm px-3 py-2 rounded-lg border border-gray-300 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none bg-white';
@@ -153,7 +174,6 @@ export default function EncarregadoPayments() {
         </button>
       </div>
 
-      {/* Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="bg-white rounded-2xl border border-gray-200 p-5 flex items-center gap-4">
           <div className="w-10 h-10 rounded-xl bg-success-light flex items-center justify-center shrink-0">
@@ -175,7 +195,6 @@ export default function EncarregadoPayments() {
         </div>
       </div>
 
-      {/* Filtro + tabela */}
       <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
         <div className="p-4 border-b border-gray-100 flex items-center gap-3">
           <select className={selectCls} value={filterSeller} onChange={e => setFilterSeller(e.target.value)}>
@@ -195,8 +214,8 @@ export default function EncarregadoPayments() {
             <table className="w-full text-sm">
               <thead className="border-b border-gray-100">
                 <tr>
-                  {['Data','Vendedor','Valor','Forma','Observação'].map(h => (
-                    <th key={h} className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wide">{h}</th>
+                  {['Data','Vendedor','Valor','Forma','Observação',''].map((h, i) => (
+                    <th key={i} className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wide">{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -214,6 +233,15 @@ export default function EncarregadoPayments() {
                         </span>
                       </td>
                       <td className="py-3 px-4 text-gray-500">{p.notes || '—'}</td>
+                      <td className="py-3 px-4">
+                        <button
+                          onClick={() => handleDelete(p.id)}
+                          className="text-gray-300 hover:text-red-400 transition-colors"
+                          title="Excluir"
+                        >
+                          <Trash2 size={15}/>
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -222,7 +250,7 @@ export default function EncarregadoPayments() {
                 <tr>
                   <td colSpan={2} className="py-3 px-4 text-xs font-semibold text-gray-500">TOTAL</td>
                   <td className="py-3 px-4 font-bold text-success">{fmt(totalPaid)}</td>
-                  <td colSpan={2}/>
+                  <td colSpan={3}/>
                 </tr>
               </tfoot>
             </table>

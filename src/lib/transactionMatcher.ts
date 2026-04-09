@@ -19,7 +19,7 @@ export interface MatchedTransaction extends RawTransaction {
 export function exactMatch(description: string, sellers: Seller[]): Seller | null {
   const desc = description.toLowerCase();
   for (const seller of sellers) {
-    for (const alias of seller.bankAliases ?? []) {
+    for (const alias of (seller.bankAliases ?? [])) {
       if (alias.trim() && desc.includes(alias.toLowerCase().trim())) {
         return seller;
       }
@@ -64,7 +64,7 @@ export function autoDetect(
   const desc = transaction.description.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const results: { seller: Seller; confidence: number }[] = [];
 
-  for (const seller of sellers.filter(s => s.status === 'active')) {
+  for (const seller of sellers.filter(s => s.status !== 'inactive')) {
     let score = 0;
 
     // 1. Individual word matching (ignore short stopwords)
